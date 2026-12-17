@@ -1,0 +1,21 @@
+\begin{tabular}{llrrrr|rr}
+\toprule
+ & & \multicolumn{4}{c|}{True (Monte Carlo)} & \multicolumn{2}{c}{Reported by model} \\
+Model & Region & $\sigma^2$ & approx.\ bias$^2$ & est.\ bias$^2$ & est.\ var & aleatoric & epistemic \\
+\midrule
+BLR (RBF basis) & dense & 0.154 & 0.000 & 0.000 & 0.002 & 0.153 & 0.003 \\
+ & sparse & 0.028 & 0.000 & 0.000 & 0.004 & 0.153 & 0.020 \\
+ & gap & 0.053 & 0.000 & 0.000 & 0.007 & 0.153 & 0.042 \\
+ & extrap & 0.365 & 0.710 & 0.169 & 0.147 & 0.153 & 0.455 \\
+\midrule
+BLR (linear: inadequate class) & dense & 0.154 & 0.143 & 0.001 & 0.001 & 0.323 & 0.002 \\
+ & sparse & 0.028 & 0.615 & 0.001 & 0.001 & 0.323 & 0.001 \\
+ & gap & 0.053 & 1.312 & 0.001 & 0.001 & 0.323 & 0.001 \\
+ & extrap & 0.365 & 3.239 & 0.001 & 0.003 & 0.323 & 0.004 \\
+\midrule
+Het-NN$^\dagger$ & dense & 0.154 & 0.000 & 0.000 & 0.004 & 0.151 & 0.000 \\
+ & sparse & 0.028 & 0.000 & 0.001 & 0.011 & 0.018 & 0.000 \\
+ & gap & 0.053 & 0.003 & 0.002 & 0.037 & 0.032 & 0.004 \\
+ & extrap & 0.365 & 0.232 & 0.256 & 3.000 & 0.600 & 1.807 \\
+\bottomrule
+\end{tabular}

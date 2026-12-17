@@ -1,0 +1,19 @@
+\begin{tabular}{llrrrrrr}
+\toprule
+Region & Model & MSE & NLL & Cov$_{90}$ & Wid$_{90}$ & Cov$_{95}$ & Wid$_{95}$ \\
+\midrule
+in-dist & OLS (plug-in) & 0.66\,{\scriptsize$\pm$0.15} & 1.22\,{\scriptsize$\pm$0.12} & 0.89\,{\scriptsize$\pm$0.05} & 2.59\,{\scriptsize$\pm$0.02} & 0.94\,{\scriptsize$\pm$0.03} & 3.09\,{\scriptsize$\pm$0.03} \\
+ & OLS (full, t) & 0.66\,{\scriptsize$\pm$0.15} & 1.21\,{\scriptsize$\pm$0.11} & 0.89\,{\scriptsize$\pm$0.05} & 2.66\,{\scriptsize$\pm$0.03} & 0.95\,{\scriptsize$\pm$0.04} & 3.17\,{\scriptsize$\pm$0.03} \\
+ & BLR & 0.67\,{\scriptsize$\pm$0.15} & 1.22\,{\scriptsize$\pm$0.12} & 0.89\,{\scriptsize$\pm$0.05} & 2.63\,{\scriptsize$\pm$0.03} & 0.94\,{\scriptsize$\pm$0.04} & 3.13\,{\scriptsize$\pm$0.03} \\
+ & Het-NN & 1.00\,{\scriptsize$\pm$0.17} & 1.46\,{\scriptsize$\pm$0.13} & 0.83\,{\scriptsize$\pm$0.02} & 2.69\,{\scriptsize$\pm$0.06} & 0.88\,{\scriptsize$\pm$0.02} & 3.21\,{\scriptsize$\pm$0.07} \\
+ & Deep Ens. (M=5) & 0.93\,{\scriptsize$\pm$0.14} & 1.36\,{\scriptsize$\pm$0.08} & 0.89\,{\scriptsize$\pm$0.03} & 2.98\,{\scriptsize$\pm$0.06} & 0.92\,{\scriptsize$\pm$0.02} & 3.56\,{\scriptsize$\pm$0.07} \\
+ & Het-NN (no early stop) & 1.26\,{\scriptsize$\pm$0.46} & 2.6e+04 & 0.41\,{\scriptsize$\pm$0.10} & 1.18\,{\scriptsize$\pm$0.34} & 0.46\,{\scriptsize$\pm$0.11} & 1.40\,{\scriptsize$\pm$0.40} \\
+\midrule
+shift & OLS (plug-in) & 0.79\,{\scriptsize$\pm$0.07} & 1.31\,{\scriptsize$\pm$0.06} & 0.82\,{\scriptsize$\pm$0.02} & 2.59\,{\scriptsize$\pm$0.02} & 0.92\,{\scriptsize$\pm$0.02} & 3.09\,{\scriptsize$\pm$0.03} \\
+ & OLS (full, t) & 0.79\,{\scriptsize$\pm$0.07} & 1.31\,{\scriptsize$\pm$0.05} & 0.85\,{\scriptsize$\pm$0.01} & 2.71\,{\scriptsize$\pm$0.03} & 0.93\,{\scriptsize$\pm$0.01} & 3.23\,{\scriptsize$\pm$0.03} \\
+ & BLR & 0.80\,{\scriptsize$\pm$0.07} & 1.31\,{\scriptsize$\pm$0.05} & 0.83\,{\scriptsize$\pm$0.02} & 2.67\,{\scriptsize$\pm$0.03} & 0.93\,{\scriptsize$\pm$0.02} & 3.19\,{\scriptsize$\pm$0.03} \\
+ & Het-NN & 2.14\,{\scriptsize$\pm$1.23} & 2.36\,{\scriptsize$\pm$0.98} & 0.63\,{\scriptsize$\pm$0.12} & 2.68\,{\scriptsize$\pm$0.03} & 0.73\,{\scriptsize$\pm$0.15} & 3.20\,{\scriptsize$\pm$0.04} \\
+ & Deep Ens. (M=5) & 1.82\,{\scriptsize$\pm$0.51} & 1.74\,{\scriptsize$\pm$0.13} & 0.81\,{\scriptsize$\pm$0.04} & 3.62\,{\scriptsize$\pm$0.39} & 0.88\,{\scriptsize$\pm$0.01} & 4.32\,{\scriptsize$\pm$0.46} \\
+ & Het-NN (no early stop) & 2.31\,{\scriptsize$\pm$0.67} & 1.7e+05 & 0.15\,{\scriptsize$\pm$0.09} & 0.60\,{\scriptsize$\pm$0.35} & 0.17\,{\scriptsize$\pm$0.09} & 0.72\,{\scriptsize$\pm$0.42} \\
+\bottomrule
+\end{tabular}

@@ -1,0 +1,493 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,graphicx,xcolor,caption,subcaption,array,tabularx}
+\usepackage[hidelinks]{hyperref}
+\usepackage{enumitem}
+\setlist{nosep,leftmargin=*}
+\graphicspath{{../figures/}}
+\definecolor{accent}{HTML}{2a78d6}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Var}{\mathrm{Var}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\vphi}{\bm{\phi}}
+\captionsetup{font=small,labelfont=bf}
+
+\title{\textbf{Regression with Predictive Uncertainty}\\[2pt]
+\large Foundations of Data Science --- Project 2}
+\author{Shriya Soni \and Priyanshu Gupta \and Sajal Mutneja \and
+        Vansh Madhwani \and Apurva Verma \and Sanjan Ganesan}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We build regressors that output both a prediction of a real-valued response and a
+distribution describing how uncertain that prediction is. We implement (i) least
+squares with an estimated constant Gaussian noise variance, (ii) Bayesian linear
+regression (BLR) with evidence-optimised hyperparameters, and (iii) a
+mean--variance neural network trained by Gaussian negative log-likelihood, plus a
+five-member deep ensemble of such networks. On a synthetic process with known
+mean and heteroscedastic noise, and with dense, sparse, unobserved
+and extrapolation regions, we report mean squared error, predictive NLL,
+and the coverage and width of 90\% and 95\% intervals separately per region. We
+repeat the evaluation on the diabetes dataset with an in-distribution and a covariate-shifted
+test region. Finally, we construct two cases in which a model reports narrow but
+inaccurate intervals, and we use a Monte-Carlo decomposition to separate
+observation noise, limited-data uncertainty and function-class bias. No implemented
+predictive distribution represents function-class bias, and only the
+Bayesian/ensemble variants represent limited-data uncertainty, and those only partly.
+\end{abstract}
+
+%==========================================================================
+\section{Introduction}
+A point prediction $\hat t(x)$ says nothing about how far the next observation is
+likely to be from it. A \emph{predictive distribution} $p(t\mid x,\mathcal D)$ does,
+but it is only as useful as the sources of error it actually models. Following
+Der~Kiureghian and Ditlevsen~\cite{derkiureghian2009} and
+Hüllermeier and Waegeman~\cite{hullermeier2021}, we separate three sources:
+\begin{enumerate}
+\item \textbf{Observation (aleatoric) noise} $\sigma^2(x)=\Var[t\mid x]$:
+irreducible variability of $t$ around its conditional mean $f(x)=\E[t\mid x]$.
+\item \textbf{Limited-data (epistemic) uncertainty}: our estimate of $f$ would change
+if we drew another training set. It shrinks with more data near $x$.
+\item \textbf{Bias from an inadequate function class}: even with unlimited data,
+the best function $f^\star$ in the model class can differ from $f$
+(the bias part of the bias--variance trade-off of Geman et al.~\cite{geman1992}).
+\end{enumerate}
+The distinction between uncertainty about the \emph{latent mean} $f(x)$ and about a
+\emph{new noisy observation} $t^\ast$ is central. An interval for $f(x)$ shrinks to
+zero as data accumulate. An interval for $t^\ast$ cannot become narrower than the
+noise. We evaluate predictive distributions with strictly proper scoring rules
+(the NLL; Gneiting and Raftery~\cite{gneiting2007}) and with interval
+calibration~\cite{kuleshov2018}, and we report every metric \emph{per input region}.
+Ovadia et al.~\cite{ovadia2019} showed that aggregate metrics hide failures under
+shift, which is why we split by region.
+
+%==========================================================================
+\section{Methods}
+
+\subsection{Least squares with an estimated constant noise variance}
+\label{sec:ols}
+With features $\vphi(x)\in\mathbb R^p$ and design matrix $\Phi\in\mathbb R^{N\times p}$,
+the model is $t=\vphi(x)^\top w+\varepsilon$, $\varepsilon\sim\N(0,\sigma^2)$.
+Maximum likelihood gives the least-squares estimate together with the unbiased
+noise estimate
+\begin{equation}
+\hat w=(\Phi^\top\Phi)^{-1}\Phi^\top t,\qquad
+\hat\sigma^2=\frac{\lVert t-\Phi\hat w\rVert^2}{N-p}.
+\end{equation}
+\textbf{Latent mean.} $\hat f(x)=\vphi^\top\hat w$ has sampling variance
+$\Var[\hat f(x)]=\sigma^2\,\vphi^\top(\Phi^\top\Phi)^{-1}\vphi$. Plugging in
+$\hat\sigma^2$ gives a Student-$t_{N-p}$ confidence interval for $f(x)$.\\
+\textbf{New observation.} $t^\ast-\hat f(x)$ has variance
+$\sigma^2\bigl(1+\vphi^\top(\Phi^\top\Phi)^{-1}\vphi\bigr)$, which gives the classical
+prediction interval (\textbf{OLS full, $t$}). The common shortcut
+$t^\ast\sim\N(\hat f(x),\hat\sigma^2)$ (\textbf{OLS plug-in}) drops the leverage
+term, and with it all limited-data uncertainty. We implement both.
+
+\subsection{Bayesian linear regression}
+\label{sec:blr}
+With prior $w\sim\N(0,\alpha^{-1}I)$ and noise precision $\beta$, the posterior
+is $w\mid\mathcal D\sim\N(m_N,S_N)$ with
+$S_N^{-1}=\alpha I+\beta\Phi^\top\Phi$ and $m_N=\beta S_N\Phi^\top t$
+\cite[§3.3]{bishop2006}. The two predictive distributions are
+\begin{align}
+f(x)\mid\mathcal D&\sim\N\bigl(m_N^\top\vphi,\;\underbrace{\vphi^\top S_N\vphi}_{\text{epistemic}}\bigr),\\
+t^\ast\mid x,\mathcal D&\sim\N\bigl(m_N^\top\vphi,\;\underbrace{\beta^{-1}}_{\text{aleatoric}}+\vphi^\top S_N\vphi\bigr).
+\end{align}
+We set $(\alpha,\beta)$ by maximising the marginal likelihood (type-II ML,
+MacKay~\cite{mackay1992}). With $\lambda_i$ the eigenvalues of $\beta\Phi^\top\Phi$,
+we iterate
+$\gamma=\sum_i\lambda_i/(\alpha+\lambda_i)$, $\alpha\leftarrow\gamma/m_N^\top m_N$ and
+$\beta^{-1}\leftarrow\lVert t-\Phi m_N\rVert^2/(N-\gamma)$ until convergence
+\cite[§3.5]{bishop2006}. Here $\gamma$ is the effective number of well-determined
+parameters. On the synthetic data (seed 0) we obtain $\alpha=0.76$,
+$\beta^{-1}=0.131$, $\gamma=7.9$ of $p=11$, and
+$\hat\sigma^2_{\text{OLS}}=0.132$.
+
+Both linear models use the same basis on the synthetic data:
+$\vphi(x)=[1,x,\exp(-(x-c_j)^2/2\ell^2)]_{j=1}^{9}$ with centres $c_j$ equally spaced on
+$[-4,4]$ and $\ell=1$. On the real data they use affine features.
+
+\subsection{Mean--variance neural network}
+\label{sec:nn}
+A multilayer perceptron (MLP) with two hidden layers of 64 SiLU units and a two-dimensional
+output $(\mu_\theta(x),s_\theta(x))$ defines
+\begin{equation}
+t\mid x,\theta\sim\N\bigl(\mu_\theta(x),v_\theta(x)\bigr),\qquad
+v_\theta(x)=\operatorname{softplus}(s_\theta(x))+v_{\min}.
+\end{equation}
+\textbf{NLL objective.} For i.i.d.\ data the log-likelihood factorises, and
+\begin{equation}
+\mathcal L(\theta)=-\sum_{n=1}^N\log p(t_n\mid x_n,\theta)
+=\sum_{n=1}^N\Bigl[\tfrac12\log 2\pi+\tfrac12\log v_\theta(x_n)
++\frac{(t_n-\mu_\theta(x_n))^2}{2v_\theta(x_n)}\Bigr].
+\end{equation}
+The per-point gradients are
+\begin{equation}
+\frac{\partial\ell_n}{\partial\mu}=-\frac{t_n-\mu}{v},\qquad
+\frac{\partial\ell_n}{\partial v}=\frac{1}{2v}\Bigl(1-\frac{(t_n-\mu)^2}{v}\Bigr).
+\end{equation}
+The optimal $v$ at a point is therefore the squared residual, and the mean gradient
+is the MSE gradient weighted by $1/v$. Nix and Weigend~\cite{nix1994} first used
+this mean--variance estimator. With a constant $v$ it reduces to least squares.
+
+\textbf{Positive parametrisation.} We use $\operatorname{softplus}(s)=\log(1+e^s)$
+rather than $\exp(s)$. Softplus is smooth and positive, its derivative
+$\sigma(s)\in(0,1)$ never exceeds 1, and it grows only linearly. With $\exp$, a
+large residual can produce an exponentially large update to $s$. Deep
+ensembles~\cite{lakshminarayanan2017} use the same choice.
+
+\textbf{Why a lower bound $v_{\min}>0$.} (i) \emph{The NLL is unbounded below}.
+A flexible network can interpolate one training point, $\mu_\theta(x_n)=t_n$. That
+point's loss is then $\tfrac12\log(2\pi v_\theta(x_n))\to-\infty$ as $v\to0$, so the
+maximum-likelihood estimate degenerates. This is the same singularity that affects
+Gaussian mixtures. (ii) \emph{Conditioning}. The mean gradient scales as $1/v$, so
+points with tiny predicted variance dominate training. Seitzer et al.\ and Skafte et al.\
+describe this effect~\cite{seitzer2022,skafte2019}. The floor caps that weight at $1/v_{\min}$.
+(iii) \emph{Calibration of choice}. We set
+$v_{\min}=(10^{-3}\,\mathrm{sd}(t_{\text{train}}))^2$, a standard deviation of
+0.1\% of the target scale. That is two orders of magnitude below the smallest true
+noise level ($\sigma=0.1$ against $\mathrm{sd}(t)\approx0.9$). The floor is
+therefore a numerical safeguard, not an informative prior. It could be set more
+tightly if the measurement resolution of $t$ is known. Section~\ref{sec:real} shows
+that the floor does \emph{not} prevent overfitting of the variance. That requires
+regularisation and early stopping.
+
+\textbf{Training.} We standardise inputs and targets and use Adam (lr $3\cdot10^{-3}$,
+cosine decay, weight decay $10^{-4}$, full batch, 2000 epochs). The first 300 epochs
+use a mean-only MSE \emph{warm-up}. This avoids the known failure in which
+the network explains the residuals by inflating $v$ before $\mu$ has been
+fitted~\cite{nix1994,seitzer2022}. The $\beta$-NLL of Seitzer et
+al.~\cite{seitzer2022} is available as an option (\texttt{beta>0}). On real data
+we hold out 20\% of the training set for early stopping on validation NLL.
+
+\textbf{Deep ensemble.} A single network has no epistemic term; its $v_\theta$ is
+pure aleatoric variance. To approximate epistemic uncertainty we train $M=5$
+independently initialised networks and moment-match the mixture~\cite{lakshminarayanan2017}:
+$\mu^\ast=\bar\mu$ and $v^\ast=\underbrace{\overline{v}}_{\text{aleatoric}}+\underbrace{\tfrac1M\sum_m(\mu_m-\bar\mu)^2}_{\text{epistemic}}$.
+This is the same decomposition Kendall and Gal~\cite{kendall2017} use.
+
+%==========================================================================
+\section{Experimental design}
+
+\subsection{Synthetic process}
+We sample $t=f(x)+\sigma(x)\epsilon$ with $\epsilon\sim\N(0,1)$,
+$f(x)=\sin(1.5x)+0.3x$ and $\sigma(x)=0.1+0.1|x|$ (heteroscedastic). The input
+domain $[-4,6]$ is split into four regions (Fig.~\ref{fig:data}):
+\begin{itemize}
+\item \textbf{dense}: $[-4,-1.5]\cup[2,4]$, 300 training points;
+\item \textbf{sparse}: $[-1.5,0.5]$, 12 training points;
+\item \textbf{gap} (unobserved interval): $(0.5,2)$, no training points, inside the convex hull;
+\item \textbf{extrap}: $(4,6]$, no training points, outside the hull.
+\end{itemize}
+Each region has 2000 independent test points drawn from the same process. All results
+are means\,$\pm$\,s.d.\ over 5 seeds. The seed changes both the data and the
+network initialisation.
+
+\begin{figure}[t]
+\centering\includegraphics[width=0.92\linewidth]{fig_data_regions.png}
+\caption{Synthetic training set, true mean $f$ and the true 95\% noise band.
+Shading marks the four evaluation regions.}
+\label{fig:data}
+\end{figure}
+
+\subsection{Real dataset}
+\label{sec:realsetup}
+We use the diabetes dataset of Efron et al.~\cite{efron2004} (442 patients, 10
+standardised covariates, response = disease progression after one year). To create
+a region the models have not seen, we remove all patients whose BMI is above the
+80th percentile from training and use them as the \textbf{shift} test region. The
+remaining patients are split 75/25 into training and \textbf{in-dist} test data.
+Targets are standardised with training statistics, so an MSE of 1 equals
+predicting the training mean. We report 5 random splits.
+
+\subsection{Metrics}
+For a predictive $\N(m,s^2)$ (Student-$t$ for OLS-full) and test pairs $(x_i,t_i)$
+in a region we report:
+MSE $=\frac1n\sum(t_i-m_i)^2$;
+NLL $=-\frac1n\sum\log p(t_i\mid x_i)$, a strictly proper score~\cite{gneiting2007};
+coverage $=\frac1n\sum\mathbb 1[t_i\in I_\alpha(x_i)]$ for central intervals
+$I_\alpha=m\pm z_{(1+\alpha)/2}\,s$; and the mean width of $I_\alpha$, for
+$\alpha\in\{0.90,0.95\}$. A good predictor attains nominal coverage with the
+smallest width, i.e.\ it is \emph{calibrated} and \emph{sharp}~\cite{kuleshov2018,gneiting2007}.
+
+%==========================================================================
+\section{Results}
+
+\subsection{Synthetic data}
+Table~\ref{tab:syn} and Figures~\ref{fig:bands}--\ref{fig:calib} show the results.
+\begin{table}[t]
+\centering\small
+\caption{Synthetic data, per region (mean\,$\pm$\,s.d.\ over 5 seeds).
+Nominal coverage is 0.90 / 0.95.}
+\label{tab:syn}
+\resizebox{\linewidth}{!}{\input{../results/synthetic_table.tex}}
+\end{table}
+
+\begin{figure}[t]
+\centering\includegraphics[width=\linewidth]{fig_predictive_bands.png}
+\caption{Predictive means, 95\% bands for the latent mean (dark) and 95\% intervals
+for a new observation (light). A single Het-NN has no latent-mean band.}
+\label{fig:bands}
+\end{figure}
+
+\begin{figure}[t]
+\centering\includegraphics[width=\linewidth]{fig_region_metrics.png}
+\caption{Coverage, width and NLL of 95\% intervals by region (5-seed means).}
+\label{fig:regions}
+\end{figure}
+
+\begin{figure}[t]
+\centering\includegraphics[width=\linewidth]{fig_calibration_curves.png}
+\caption{Coverage against nominal level, per region (seed 0). Curves below the
+diagonal are over-confident.}
+\label{fig:calib}
+\end{figure}
+
+\paragraph{Dense region.} All models are close to nominal coverage (0.93--0.95 at
+95\%) with nearly identical MSE ($\approx0.157$, the irreducible average noise).
+With enough nearby data, every method's predictive distribution is dominated by the
+noise term.
+
+\paragraph{Sparse region and gap.} The constant-variance models
+(OLS, BLR) \emph{over-cover} (coverage $\approx1.0$). Their single $\hat\sigma^2$ is an
+average over the training set, which is dominated by the noisy dense region
+($|x|$ large), while the true noise variance in the sparse region is about 5$\times$ smaller (0.028 against 0.154). The
+heteroscedastic network estimates the local noise correctly, but it
+\emph{under-covers} (0.78 in sparse, 0.75 in the gap). With 12 points it fits
+a variance that is too small and has no term for its own estimation error. The
+ensemble adds some epistemic variance (coverage 0.81) but still falls short of
+nominal. This matches the reports in~\cite{seitzer2022,skafte2019}.
+
+\paragraph{Extrapolation.} OLS plug-in fails completely: coverage 0.44 at
+95\% and NLL $\approx20$. Its interval keeps the training-set width while the
+unconstrained mean of the RBF+linear fit diverges from $f$. Adding the leverage term (OLS full)
+raises coverage to 0.89, at the price of very wide intervals (mean width 8.9).
+BLR attains 0.93 with intervals three times narrower (width 2.8), because the prior
+regularises the extrapolated weights. It has the best NLL in this region (1.12).
+The networks extrapolate the last slope seen in the data. The single Het-NN
+widens its \emph{aleatoric} variance there (coverage 0.82), and the ensemble's
+disagreement adds more (0.87). Both still under-cover.
+
+\subsection{Real data: diabetes with covariate shift}
+\label{sec:real}
+\begin{table}[t]
+\centering\small
+\caption{Diabetes dataset (standardised targets; mean\,$\pm$\,s.d.\ over 5 splits).}
+\label{tab:real}
+\resizebox{\linewidth}{!}{\input{../results/real_table.tex}}
+\end{table}
+\begin{figure}[t]
+\centering\includegraphics[width=0.95\linewidth]{fig_real_metrics.png}
+\caption{Diabetes: MSE, NLL (clipped for display) and 95\% coverage by region.}
+\label{fig:real}
+\end{figure}
+The relationship is close to linear and the noise is large. The three linear models
+are the most accurate (MSE $\approx0.67$ in-dist) and are well calibrated in-distribution (0.94 at 95\%).
+Their coverage drops only slightly under the BMI shift (0.92--0.93).
+The early-stopped Het-NN has higher MSE and under-covers under shift (0.73), so
+its learned $v_\theta$ does not transfer to unseen BMI values. The ensemble
+recovers most of the gap (0.88) by widening its intervals. Without early stopping,
+the same network \emph{overfits the variance}: it shrinks $v_\theta$ to near
+the floor on training points, and test NLL explodes to $\sim10^4$--$10^5$ with
+coverage 0.46 (in-dist) and 0.17 (shift). This is a real-data instance of narrow but
+inaccurate intervals. It also shows that a variance floor alone does not regularise
+the variance.
+
+%==========================================================================
+\section{Narrow but inaccurate intervals, and what the intervals represent}
+
+\subsection{Two constructed failures}
+\begin{figure}[t]
+\centering\includegraphics[width=\linewidth]{fig_narrow_but_wrong.png}
+\caption{(A) A linear BLR fitted to 2000 points from the non-linear $f$. The 95\%
+latent-mean band is very narrow (mean width 0.088) and contains $f(x)$ for only
+about 5\% of inputs. (B) A single Het-NN reports intervals narrower than the
+true noise band in the sparse region and the gap.}
+\label{fig:fail}
+\end{figure}
+\textbf{Case A: inadequate function class with plenty of data.}
+We fit BLR with linear features $[1,x]$ to $N=2000$ points from $[-4,4]$.
+The posterior concentrates as $N$ grows, so $\vphi^\top S_N\vphi=O(1/N)$. The
+95\% band for the latent mean has an average width of only 0.088, yet it covers the
+true $f(x)$ at only 4.6\% of test inputs (Fig.~\ref{fig:fail}A). This is not a
+numerical problem. Under misspecification the posterior concentrates around the
+KL-optimal approximation $f^\star$, not around $f$ (White~\cite{white1982};
+Kleijn and van der Vaart~\cite{kleijn2012}). The model reports near-certainty about
+the wrong function. The \emph{observation} intervals are not narrow: the evidence
+optimisation inflates $\beta^{-1}$ to about 0.55 (true average noise variance
+$\approx0.10$ on $[-4,4]$), absorbing the squared bias into
+the "noise". Their bin-wise coverage therefore stays near nominal while their width
+is wrong everywhere. They are too wide where $f\approx f^\star$, and the error
+there is attributed to the wrong source.
+
+\textbf{Case B: limited data with a flexible model.}
+With only 12 points in the sparse region, the single Het-NN reports 95\% intervals
+of mean width 0.52, while the true noise interval alone is $\approx0.64$ wide
+there. Coverage is 0.78 (gap: 0.75) (Table~\ref{tab:syn}, Fig.~\ref{fig:fail}B).
+The network fits the few residuals it saw and has no variance term for its own
+estimation error. The same mechanism produces the real-data collapse described in
+§\ref{sec:real}.
+
+\subsection{Separating noise, limited data and bias}
+For any estimator $\mu_{\mathcal D}$ the expected squared error for a new
+observation decomposes exactly as
+\begin{equation}
+\E_{\mathcal D,t^\ast}\bigl[(t^\ast-\mu_{\mathcal D}(x))^2\bigr]
+=\underbrace{\sigma^2(x)}_{\text{noise}}
++\underbrace{\bigl(f^\star(x)-f(x)\bigr)^2}_{\text{approximation bias}}
++\underbrace{\bigl(\E_{\mathcal D}\mu_{\mathcal D}(x)-f^\star(x)\bigr)^2}_{\text{estimation bias}}
++\underbrace{\Var_{\mathcal D}\,\mu_{\mathcal D}(x)}_{\text{limited data}},
+\label{eq:decomp}
+\end{equation}
+which extends the bias--variance decomposition of Geman et al.~\cite{geman1992}.
+We estimate every term by Monte Carlo: $R=20$ independent training sets from the
+standard design, with $f^\star$ obtained by fitting the same model class to a
+$20\times$ larger sample from the same design. We then compare these terms with
+what each model \emph{reports} (Table~\ref{tab:decomp}, Fig.~\ref{fig:decomp}).
+
+\begin{table}[t]
+\centering\small
+\caption{Monte-Carlo decomposition (region averages) against reported variances.
+$^\dagger$For Het-NN the reported epistemic term comes from a 5-member ensemble.}
+\label{tab:decomp}
+\resizebox{\linewidth}{!}{\input{../results/decomposition_table.tex}}
+\end{table}
+
+\begin{figure}[t]
+\centering\includegraphics[width=\linewidth]{fig_decomposition.png}
+\caption{True error components (solid) and the variances each model reports
+(dashed), on a log scale.}
+\label{fig:decomp}
+\end{figure}
+
+The decomposition shows the following.
+\begin{itemize}
+\item \textbf{Observation noise.} BLR's constant $\beta^{-1}=0.15$ is right on average,
+but it is too large near $x=0$ ($\sigma^2=0.01$) and too small for $|x|>4$. The
+Het-NN tracks $\sigma^2(x)$ closely where data are dense (blue dashed line on the
+black curve), underestimates it in the sparse region (0.018 against 0.028), and
+overestimates it in extrapolation.
+\item \textbf{Limited-data uncertainty.} BLR's epistemic term $\vphi^\top S_N\vphi$
+has the right shape (largest in the gap and in extrapolation). It is conservative
+in the sparse region and the gap (0.021 against 0.004, 0.042 against 0.007). In
+extrapolation it is smaller than the total error of the mean (0.46 against
+$0.88+0.15$), because bias dominates there. The ensemble's disagreement underestimates
+the true sampling variance by one to two orders of magnitude in the sparse region and the gap
+(0.0003 against 0.011 in sparse). Five members trained on the \emph{same} data agree with
+each other far more than models trained on different datasets do.
+\item \textbf{Function-class bias.} For the linear BLR the approximation bias
+(0.14--3.2) exceeds every other term, but the reported epistemic variance is only
+$\sim10^{-3}$. Nothing in the model is designed to detect it. The bias appears only
+indirectly, as an inflated noise estimate (0.32 against a true average of 0.15). In
+extrapolation even the flexible models carry large bias ($0.88$ for BLR-RBF, $0.49$
+for the NN), because no data constrain $f^\star$ there.
+\end{itemize}
+
+\subsection{What each predictive distribution represents}
+\begin{center}\small
+\begin{tabularx}{\linewidth}{l>{\raggedright}X>{\raggedright}X>{\raggedright\arraybackslash}X}
+\toprule
+Model & Observation noise & Limited data & Function-class bias\\\midrule
+OLS plug-in & yes, constant $\hat\sigma^2$ & \textbf{no} & no (absorbed into $\hat\sigma^2$)\\
+OLS full ($t$) & yes, constant & yes, through leverage $\vphi^\top(\Phi^\top\Phi)^{-1}\vphi$ (frequentist) & no\\
+BLR & yes, constant $\beta^{-1}$ & yes, $\vphi^\top S_N\vphi$, \emph{conditional on the basis} & no\\
+Het-NN & yes, input-dependent $v_\theta(x)$ & \textbf{no} & no\\
+Deep ensemble & yes, $\bar v(x)$ & partly: disagreement between members, usually underestimated & no\\
+\bottomrule
+\end{tabularx}
+\end{center}
+Every interval we implemented is conditional on the model class being correct.
+Bias can only be detected outside the model, for example by comparing classes,
+checking residuals, or measuring held-out coverage per region as in this study.
+It can also be absorbed by making the class richer.
+
+%==========================================================================
+\section{Discussion and limitations}
+\begin{itemize}
+\item Constant-noise models give a single interval width for every input. That width
+is a training-set average, so they over-cover where the noise is low and under-cover
+where it is high, even when their mean is excellent.
+\item In the gap and the extrapolation region, the Bayesian treatment of the
+linear model gave the best trade-off between calibration and sharpness. Its epistemic
+term is only as good as the basis: with RBF centres only on $[-4,4]$ it grows
+through the linear and bias terms alone.
+\item Mean--variance networks need warm-up, regularisation and early stopping.
+The floor $v_{\min}$ prevents a degenerate optimum but does not prevent overfitting.
+\item Limitations: the networks are small, ensembles are a crude approximation of
+the posterior, and the real dataset is small. MC dropout~\cite{gal2016},
+$\beta$-NLL~\cite{seitzer2022} and post-hoc recalibration~\cite{kuleshov2018} would be natural
+next steps.
+\end{itemize}
+
+\section{Conclusion}
+The predictive distributions implemented here represent observation noise (OLS, BLR,
+Het-NN) and, for OLS-full, BLR and ensembles, some uncertainty from limited data.
+None of them represents bias from an inadequate function class. That is why intervals
+can be narrow and still be wrong, as in both of our constructed cases. Reporting
+calibration and NLL per input region, rather than in aggregate, exposed these failures.
+
+%==========================================================================
+\section*{Work distribution}
+All six members contributed equal shares of the implementation. Each owns one
+module (listed in the file headers) and the corresponding part of the analysis.
+\begin{center}\small
+\begin{tabularx}{\linewidth}{>{\raggedright}p{2.9cm}>{\raggedright}X>{\raggedright\arraybackslash}p{4.6cm}}
+\toprule
+Member & Implementation contribution & Files\\\midrule
+Shriya Soni & Synthetic generator $f,\sigma$; design of the dense/sparse/gap/extrapolation
+regions and test sets; synthetic experiment driver over seeds; data and predictive-band figures (Task 3a) &
+\texttt{src/data.py} (synthetic), \texttt{run\_synthetic.py}, \texttt{src/plotting.py}\\
+Priyanshu Gupta & Feature maps (RBF, polynomial, affine); least squares with
+unbiased $\hat\sigma^2$; plug-in and Student-$t$ predictive; latent-mean confidence
+intervals (Task 1, part 1) & \texttt{src/linear\_models.py}: \texttt{RBFFeatures}, \texttt{PolyFeatures}, \texttt{OLSGaussian}\\
+Sajal Mutneja & Bayesian linear regression: posterior, latent and observation predictive,
+evidence maximisation of $\alpha,\beta$, log-evidence and effective parameters (Task 1, part 2)
+& \texttt{src/linear\_models.py}: \texttt{BayesianLinearRegression}\\
+Vansh Madhwani & Mean--variance MLP; NLL derivation and loss; softplus parametrisation
+and variance floor; warm-up, $\beta$-NLL, early stopping; deep ensemble (Task 2)
+& \texttt{src/nn\_model.py}\\
+Apurva Verma & Metrics (MSE, NLL, coverage, width, calibration curves); per-region
+evaluation and tables; diabetes covariate-shift split and real-data experiment
+including the no-early-stopping ablation (Tasks 3b, 4) & \texttt{src/metrics.py}, \texttt{src/data.py} (real), \texttt{run\_real.py}\\
+Sanjan Ganesan & Construction of the narrow-but-inaccurate cases; Monte-Carlo
+noise / bias / variance decomposition; comparison of reported against true
+uncertainty (Task 5) & \texttt{run\_failure\_case.py}\\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\paragraph{Presentation allocation (18 slides + references).}
+Shriya: slides 1--3 $\cdot$ Priyanshu: 4, 5, 12 $\cdot$ Sajal: 6, 7, 13 $\cdot$
+Vansh: 8--10 $\cdot$ Apurva: 11, 14, 15 $\cdot$ Sanjan: 16--18.
+
+%==========================================================================
+\begin{thebibliography}{99}\small
+\bibitem{bishop2006} C.~M. Bishop. \emph{Pattern Recognition and Machine Learning}. Springer, 2006. (Ch.~3: Linear Models for Regression.)
+\bibitem{derkiureghian2009} A.~Der~Kiureghian and O.~Ditlevsen. Aleatory or epistemic? Does it matter? \emph{Structural Safety}, 31(2):105--112, 2009.
+\bibitem{efron2004} B.~Efron, T.~Hastie, I.~Johnstone, and R.~Tibshirani. Least angle regression. \emph{Annals of Statistics}, 32(2):407--499, 2004.
+\bibitem{gal2016} Y.~Gal and Z.~Ghahramani. Dropout as a Bayesian approximation: representing model uncertainty in deep learning. In \emph{ICML}, 2016.
+\bibitem{geman1992} S.~Geman, E.~Bienenstock, and R.~Doursat. Neural networks and the bias/variance dilemma. \emph{Neural Computation}, 4(1):1--58, 1992.
+\bibitem{gneiting2007} T.~Gneiting and A.~E. Raftery. Strictly proper scoring rules, prediction, and estimation. \emph{Journal of the American Statistical Association}, 102(477):359--378, 2007.
+\bibitem{hullermeier2021} E.~Hüllermeier and W.~Waegeman. Aleatoric and epistemic uncertainty in machine learning: an introduction to concepts and methods. \emph{Machine Learning}, 110:457--506, 2021.
+\bibitem{kendall2017} A.~Kendall and Y.~Gal. What uncertainties do we need in Bayesian deep learning for computer vision? In \emph{NeurIPS}, 2017.
+\bibitem{kleijn2012} B.~J.~K. Kleijn and A.~W. van~der Vaart. The Bernstein--von-Mises theorem under misspecification. \emph{Electronic Journal of Statistics}, 6:354--381, 2012.
+\bibitem{kuleshov2018} V.~Kuleshov, N.~Fenner, and S.~Ermon. Accurate uncertainties for deep learning using calibrated regression. In \emph{ICML}, 2018.
+\bibitem{lakshminarayanan2017} B.~Lakshminarayanan, A.~Pritzel, and C.~Blundell. Simple and scalable predictive uncertainty estimation using deep ensembles. In \emph{NeurIPS}, 2017.
+\bibitem{mackay1992} D.~J.~C. MacKay. Bayesian interpolation. \emph{Neural Computation}, 4(3):415--447, 1992.
+\bibitem{nix1994} D.~A. Nix and A.~S. Weigend. Estimating the mean and variance of the target probability distribution. In \emph{Proc.\ IEEE International Conference on Neural Networks}, 1994.
+\bibitem{ovadia2019} Y.~Ovadia et al. Can you trust your model's uncertainty? Evaluating predictive uncertainty under dataset shift. In \emph{NeurIPS}, 2019.
+\bibitem{seitzer2022} M.~Seitzer, A.~Tavakoli, D.~Antic, and G.~Martius. On the pitfalls of heteroscedastic uncertainty estimation with probabilistic neural networks. In \emph{ICLR}, 2022.
+\bibitem{skafte2019} N.~Skafte, M.~Jørgensen, and S.~Hauberg. Reliable training and estimation of variance networks. In \emph{NeurIPS}, 2019.
+\bibitem{white1982} H.~White. Maximum likelihood estimation of misspecified models. \emph{Econometrica}, 50(1):1--25, 1982.
+\end{thebibliography}
+
+\appendix
+\section{Reproducing the results}
+\texttt{pip install -r requirements.txt} and then \texttt{python run\_all.py}
+(about 10\,min on two CPU cores). This regenerates every CSV and \LaTeX{} table in
+\texttt{results/} and every figure in \texttt{figures/}. All randomness is seeded.
+\end{document}

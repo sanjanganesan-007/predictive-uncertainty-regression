@@ -1,0 +1,8 @@
+{
+  "BLR_alpha": 0.7612794188116724,
+  "BLR_noise_var": 0.13081607128498815,
+  "BLR_gamma_eff_params": 7.897565538425508,
+  "BLR_log_evidence": -146.95678947982935,
+  "OLS_sigma2_hat": 0.13162149103608234,
+  "n_train": 312
+}
